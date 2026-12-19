@@ -22,7 +22,12 @@ rustPlatform.buildRustPackage {
 
   # `mkdir` instead of `/bin/mkdir`: the executor creates workspace
   # directories by spawning it, and NixOS has no /bin/mkdir.
-  patches = [ ../patches/mkdir-path.patch ];
+  # Forgejo result replies: honour [reply] result = true instead of always
+  # suppressing them, so deployments without `fj` still get a summary.
+  patches = [
+    ../patches/mkdir-path.patch
+    ../patches/forgejo-result-reply.patch
+  ];
 
   # The test suite spawns agents and touches the host; keep it opt-in.
   inherit doCheck;

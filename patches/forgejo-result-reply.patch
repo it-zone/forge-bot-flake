@@ -1,0 +1,19 @@
+diff --git a/src/session/queue.rs b/src/session/queue.rs
+index 9e6730c..7141d2e 100644
+--- a/src/session/queue.rs
++++ b/src/session/queue.rs
+@@ -2527,11 +2527,9 @@ impl Inner {
+             }
+         }
+ 
+-        // Forgejo agents publish results directly, including inline replies.
+-        if outcome.success
+-            && (!self.config.reply.result
+-                || job.message.forge == crate::location::ForgeKind::Forgejo)
+-        {
++        // Forgejo agents normally publish results directly, including inline
++        // replies; [reply] result = true opts into a gateway-posted summary.
++        if outcome.success && !self.config.reply.result {
+             return;
+         }
+ 
