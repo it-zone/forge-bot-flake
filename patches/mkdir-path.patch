@@ -1,0 +1,13 @@
+diff --git a/src/executor.rs b/src/executor.rs
+index a823b47..a1e4418 100644
+--- a/src/executor.rs
++++ b/src/executor.rs
+@@ -279,7 +279,7 @@ impl Executor {
+     /// must never create or chown paths inside an agent-writable tree as root.
+     pub async fn create_dir_all(&self, path: &Path, host_user: Option<&str>) -> Result<()> {
+         let spec = ExecSpec {
+-            program: "/bin/mkdir".into(),
++            program: "mkdir".into(),
+             args: vec![
+                 "-p".into(),
+                 "--".into(),

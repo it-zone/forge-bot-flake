@@ -20,6 +20,10 @@ rustPlatform.buildRustPackage {
 
   cargoLock.lockFile = "${src}/Cargo.lock";
 
+  # `mkdir` instead of `/bin/mkdir`: the executor creates workspace
+  # directories by spawning it, and NixOS has no /bin/mkdir.
+  patches = [ ../patches/mkdir-path.patch ];
+
   # The test suite spawns agents and touches the host; keep it opt-in.
   inherit doCheck;
 
