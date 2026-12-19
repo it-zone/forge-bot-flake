@@ -1,0 +1,44 @@
+{
+  "nodes": {
+    "forge-bot": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1797596963,
+        "narHash": "sha256-RKnDViH3d276m0bWI6F4mQT6+xk2cqEp9XLF5gpn0VE=",
+        "owner": "AgentaaU",
+        "repo": "forge-bot",
+        "rev": "8d6df70e2224bc866108d5251a3db3908d6d9226",
+        "type": "github"
+      },
+      "original": {
+        "owner": "AgentaaU",
+        "repo": "forge-bot",
+        "type": "github"
+      }
+    },
+    "nixpkgs": {
+      "locked": {
+        "lastModified": 1797460341,
+        "narHash": "sha256-NxW4dvb9hbBje56jymYsBWiG0ychvcbDJknuLDnO7zE=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixos-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "root": {
+      "inputs": {
+        "forge-bot": "forge-bot",
+        "nixpkgs": "nixpkgs"
+      }
+    }
+  },
+  "root": "root",
+  "version": 7
+}

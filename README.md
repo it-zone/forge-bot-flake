@@ -1,0 +1,145 @@
+# forge-bot-flake
+
+Nix flake for [forge-bot](https://github.com/AgentaaU/forge-bot): a Rust
+package, a NixOS module and a home-manager module that replace forge-bot's
+FHS-style installer (`contrib/install-system.sh`, `/etc/forge-bot`,
+`/usr/local/bin`, `/var/lib`, `/var/log`, hand-written systemd unit, runtime
+`useradd`).
+
+## Outputs
+
+| Output | Contents |
+| --- | --- |
+| `packages.<system>.default`, `.forge-bot` | forge-bot built from source |
+| `packages.<system>.forge-bot-tools` | `forge-bot-detect-repo`, `forge-bot-register-webhook`, `forge-bot-test-webhook` with their runtime dependencies |
+| `overlays.default` | adds `pkgs.forge-bot` and `pkgs.forge-bot-tools` |
+| `nixosModules.default` | `services.forge-bot` (system service) |
+| `homeModules.default` | `services.forge-bot` (systemd user service) |
+| `devShells.<system>.default` | Rust toolchain |
+| `formatter.<system>` | `nixfmt-rfc-style` |
+
+The source is taken from this repository when a `Cargo.toml` sits at its root;
+until then it comes from the `forge-bot` flake input
+(`github:AgentaaU/forge-bot`).
+
+## NixOS
+
+```nix
+{
+  inputs.forge-bot-flake.url = "github:it-zone/forge-bot-flake";
+
+  outputs = { nixpkgs, forge-bot-flake, ... }: {
+    nixosConfigurations.host = nixpkgs.lib.nixosSystem {
+      modules = [
+        forge-bot-flake.nixosModules.default
+        ({ config, pkgs, ... }: {
+          nixpkgs.overlays = [ forge-bot-flake.overlays.default ];
+
+          services.forge-bot = {
+            enable = true;
+
+            # One account per [users.*].host_user value.
+            hostUsers.agent = { };
+
+            # Agent CLIs available to the service.
+            extraPackages = with pkgs; [ codex ];
+
+            # Secrets, never in the store. Point this at a runtime path,
+            # e.g. a sops-nix/agenix secret or an EnvironmentFile you manage.
+            environmentFile = config.sops.secrets."forge-bot/env".path;
+
+            settings = {
+              bind = "127.0.0.1:8080";
+              mention = "@agent";
+              agent_sequence = [ "codex" "pi-rpc" ];
+
+              forgejo = {
+                base_url = "http://127.0.0.1:3000";
+                bot_username = "forge-bot";
+              };
+
+              users.forge-bot = {
+                role = "default";
+                host_user = "agent";
+              };
+
+              policy = {
+                allowed_users = [ "admin" ];
+                allowed_repos = [ "org/repo" ];
+              };
+
+              workspace.enabled = true;
+            };
+          };
+        })
+      ];
+    };
+  };
+}
+```
+
+Without the overlay, set the package explicitly:
+
+```nix
+services.forge-bot.package =
+  forge-bot-flake.packages.${pkgs.stdenv.hostPlatform.system}.default;
+```
+
+`FORGEJO_TOKEN`, `FORGEJO_WEBHOOK_SECRET` and other secrets go in the
+environment file (`KEY=value` per line); environment variables override the
+corresponding TOML keys.
+
+### Options
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `enable` | `false` | Run forge-bot as a system service |
+| `package` | `pkgs.forge-bot` (with the overlay) | Package to run |
+| `settings` | `{ }` | TOML configuration, generated into the store |
+| `configFile` | `null` | Use an existing TOML file instead of `settings` |
+| `environment` | `{ }` | Non-secret environment variables |
+| `environmentFile` | `null` | systemd `EnvironmentFile` for secrets |
+| `stateDir` | `/var/lib/forge-bot` | Gateway state (session dir is `stateDir/state`) |
+| `hostUsers` | `{ }` | System accounts for `[users.*].host_user` |
+| `extraPackages` | `[ ]` | Extra `PATH` entries (agent CLIs); `git` is always there |
+| `preStartCheck` | `true` | Run `forge-bot … check` as `ExecStartPre` |
+
+### How the FHS layout maps
+
+| Upstream | NixOS module |
+| --- | --- |
+| `/usr/local/bin/forge-bot` | `services.forge-bot.package` (store path) |
+| `/etc/forge-bot/forge-bot.toml` | `settings` / `configFile` |
+| `/etc/forge-bot/forge-bot.env` | `environment` / `environmentFile` |
+| `/etc/systemd/system/forge-bot.service` | `systemd.services.forge-bot` |
+| `/var/lib/forge-bot` | `stateDir` (`StateDirectory`) |
+| `/var/log/forge-bot/forge-bot.log` | journald: `journalctl -u forge-bot` |
+| `useradd` for `[users.*].host_user` | `hostUsers` |
+| `contrib/register-webhook.sh` etc. | `forge-bot-tools` |
+
+## home-manager
+
+```nix
+({ config, pkgs, ... }: {
+  imports = [ forge-bot-flake.homeModules.default ];
+
+  services.forge-bot = {
+    enable = true;
+    package = forge-bot-flake.packages.${pkgs.stdenv.hostPlatform.system}.default;
+    settings = { /* … */ };
+    environmentFile = "${config.xdg.configHome}/forge-bot/env";
+  };
+})
+```
+
+The home-manager module runs forge-bot as a **user** service. That is fine for
+`poll`-style or single-account use, but the full multi-user mode (dropping to
+`[users.*].host_user`, per-run cgroups) needs the root-run NixOS service.
+
+## Checking the configuration
+
+```sh
+forge-bot --config /path/to/forge-bot.toml check
+systemctl status forge-bot
+journalctl -u forge-bot -f
+```

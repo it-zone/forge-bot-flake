@@ -1,0 +1,225 @@
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+
+let
+  cfg = config.services.forge-bot;
+  inherit (lib)
+    mkEnableOption
+    mkIf
+    mkMerge
+    mkOption
+    types
+    ;
+
+  toml = pkgs.formats.toml { };
+  generatedConfig = toml.generate "forge-bot.toml" cfg.settings;
+  configPath = if cfg.configFile != null then cfg.configFile else generatedConfig;
+
+  # systemd StateDirectory is relative to /var/lib.
+  stateDirectory =
+    if lib.hasPrefix "/var/lib/" cfg.stateDir then lib.removePrefix "/var/lib/" cfg.stateDir else null;
+in
+{
+  options.services.forge-bot = {
+    enable = mkEnableOption "forge-bot, a forge @mention bridge that runs coding agents";
+
+    package = mkOption {
+      type = types.nullOr types.package;
+      default = pkgs.forge-bot or null;
+      defaultText = lib.literalExpression "pkgs.forge-bot";
+      description = ''
+        The forge-bot package to run. `pkgs.forge-bot` only exists when this
+        flake's overlay is applied; otherwise set it to
+        `inputs.forge-bot-flake.packages.''${pkgs.stdenv.hostPlatform.system}.default`.
+      '';
+    };
+
+    settings = mkOption {
+      type = toml.type;
+      default = { };
+      description = ''
+        forge-bot configuration, serialized as TOML (see the upstream
+        `config.example.toml`). Secrets (`FORGEJO_TOKEN`,
+        `FORGEJO_WEBHOOK_SECRET`, …) do not belong here: the generated file is
+        world-readable in the Nix store. Use {option}`environmentFile`.
+      '';
+    };
+
+    configFile = mkOption {
+      type = types.nullOr types.path;
+      default = null;
+      description = ''
+        Use an existing TOML file instead of {option}`settings`. It must be
+        readable by the service (root).
+      '';
+    };
+
+    environment = mkOption {
+      type = types.attrsOf types.str;
+      default = { };
+      description = ''
+        Extra environment variables for the service. They are visible in the
+        unit, so keep secrets in {option}`environmentFile` instead.
+      '';
+    };
+
+    environmentFile = mkOption {
+      type = types.nullOr types.path;
+      default = null;
+      description = ''
+        File with secrets and overrides in `KEY=value` form, loaded by systemd
+        (`EnvironmentFile`): `FORGEJO_TOKEN=…`,
+        `FORGEJO_WEBHOOK_SECRET=…`, `FORGE_BOT_ADMIN_TOKEN=…`.
+
+        Do not put it in the Nix store. Point this at a runtime path, e.g. a
+        sops-nix or agenix secret.
+      '';
+    };
+
+    stateDir = mkOption {
+      type = types.str;
+      default = "/var/lib/forge-bot";
+      description = ''
+        Persistent gateway state. The session directory
+        (`FORGE_BOT_SESSION_DIR`) is `stateDir/state`. When it is under
+        `/var/lib` it is managed with systemd's `StateDirectory`.
+      '';
+    };
+
+    hostUsers = mkOption {
+      type = types.attrsOf (
+        types.submodule (
+          { name, ... }: {
+            options = {
+              home = mkOption {
+                type = types.str;
+                default = "/home/${name}";
+                description = "Home directory of the account.";
+              };
+              shell = mkOption {
+                type = types.package;
+                default = pkgs.bash;
+                description = "Login shell of the account.";
+              };
+              extraGroups = mkOption {
+                type = types.listOf types.str;
+                default = [ ];
+                description = "Additional groups of the account.";
+              };
+            };
+          }
+        )
+      );
+      default = { };
+      description = ''
+        Non-root Linux accounts that agents run as, i.e. every
+        `[users.*].host_user` in the configuration. Each is created as a
+        system user with its own home directory.
+      '';
+    };
+
+    extraPackages = mkOption {
+      type = types.listOf types.package;
+      default = [ ];
+      description = ''
+        Agent CLIs (`codex`, `claude`, …) and other tools added to the service
+        `PATH`. `git` is always available.
+      '';
+    };
+
+    preStartCheck = mkOption {
+      type = types.bool;
+      default = true;
+      description = ''
+        Run `forge-bot --config … check` before starting, so configuration
+        errors show up in the journal instead of a restart loop.
+      '';
+    };
+  };
+
+  config = mkMerge [
+    (mkIf cfg.enable {
+      assertions = [
+        {
+          assertion = cfg.package != null;
+          message = ''
+            services.forge-bot.package is not set. Apply the forge-bot overlay
+            or set it to inputs.forge-bot-flake.packages.<system>.default.
+          '';
+        }
+        {
+          assertion = cfg.configFile != null || cfg.settings != { };
+          message = "services.forge-bot needs either settings or configFile.";
+        }
+      ];
+
+      users.users = lib.mapAttrs (name: user: {
+        isSystemUser = true;
+        group = name;
+        home = user.home;
+        shell = user.shell;
+        createHome = true;
+        extraGroups = user.extraGroups;
+      }) cfg.hostUsers;
+
+      users.groups = lib.mapAttrs (_: _: { }) cfg.hostUsers;
+    })
+
+    (mkIf (cfg.enable && cfg.package != null) {
+      systemd.services.forge-bot = {
+        description = "forge-bot - forge @mention bridge";
+        documentation = [ "https://github.com/AgentaaU/forge-bot" ];
+        wants = [ "network-online.target" ];
+        after = [ "network-online.target" ];
+        wantedBy = [ "multi-user.target" ];
+
+        path = [
+          pkgs.git
+          cfg.package
+        ]
+        ++ cfg.extraPackages;
+
+        environment = {
+          FORGE_BOT_SESSION_DIR = "${cfg.stateDir}/state";
+        }
+        // cfg.environment;
+
+        serviceConfig = {
+          Type = "simple";
+          ExecStart = "${cfg.package}/bin/forge-bot --config ${configPath} serve";
+          ExecStartPre = (
+            lib.optional cfg.preStartCheck "${cfg.package}/bin/forge-bot --config ${configPath} check"
+            ++ lib.optional (stateDirectory == null) "${pkgs.coreutils}/bin/mkdir -p ${cfg.stateDir}/state"
+          );
+          WorkingDirectory = cfg.stateDir;
+          EnvironmentFile = lib.mkIf (cfg.environmentFile != null) cfg.environmentFile;
+          Restart = "on-failure";
+          RestartSec = 5;
+          UMask = "0077";
+
+          # The gateway runs as root: it forks every agent and drops to the
+          # configured host_user, moving each run into its own cgroup v2.
+          Delegate = true;
+          NoNewPrivileges = true;
+          ProtectSystem = "full";
+          ProtectKernelTunables = true;
+          ProtectKernelModules = true;
+          RestrictSUIDSGID = true;
+          RestrictRealtime = true;
+          LockPersonality = true;
+
+          # Deliberately unset: ProtectHome (agent checkouts live in user
+          # homes), PrivateTmp (agents share /tmp with the gateway) and
+          # ProtectControlGroups (the gateway creates per-run cgroups).
+        }
+        // lib.optionalAttrs (stateDirectory != null) {
+          StateDirectory = stateDirectory;
+        };
+      };
+    })
+  ];
+}
