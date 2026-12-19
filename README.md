@@ -12,7 +12,8 @@ FHS-style installer (`contrib/install-system.sh`, `/etc/forge-bot`,
 | --- | --- |
 | `packages.<system>.default`, `.forge-bot` | forge-bot built from source |
 | `packages.<system>.forge-bot-tools` | `forge-bot-detect-repo`, `forge-bot-register-webhook`, `forge-bot-test-webhook` with their runtime dependencies |
-| `overlays.default` | adds `pkgs.forge-bot` and `pkgs.forge-bot-tools` |
+| `packages.<system>.pi` | the `pi` coding agent from [llm-agents.nix](https://github.com/numtide/llm-agents.nix) |
+| `overlays.default` | adds `pkgs.forge-bot`, `pkgs.forge-bot-tools` and `pkgs.pi` |
 | `nixosModules.default` | `services.forge-bot` (system service) |
 | `homeModules.default` | `services.forge-bot` (systemd user service) |
 | `devShells.<system>.default` | Rust toolchain |
@@ -26,13 +27,9 @@ until then it comes from the `forge-bot` flake input
 
 ```nix
 {
-  inputs = {
-    forge-bot-flake.url = "github:it-zone/forge-bot-flake";
-    # pi comes from numtide's agent flake.
-    llm-agents.url = "github:numtide/llm-agents.nix";
-  };
+  inputs.forge-bot-flake.url = "github:it-zone/forge-bot-flake";
 
-  outputs = { nixpkgs, forge-bot-flake, llm-agents, ... }: {
+  outputs = { nixpkgs, forge-bot-flake, ... }: {
     nixosConfigurations.host = nixpkgs.lib.nixosSystem {
       modules = [
         forge-bot-flake.nixosModules.default
@@ -45,11 +42,10 @@ until then it comes from the `forge-bot` flake input
             # One account per [users.*].host_user value.
             hostUsers.agent = { };
 
-            # Agent CLIs available to the service. pi-rpc runs `pi --mode rpc`,
-            # so the service needs the `pi` binary on PATH.
-            extraPackages = [
-              llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.pi
-            ];
+            # Agent CLIs available to the service. pi-rpc runs `pi --mode rpc`;
+            # pi comes from llm-agents.nix, re-exported by this flake
+            # (`pkgs.pi` here through the overlay).
+            extraPackages = [ pkgs.pi ];
 
             # Secrets, never in the store. Point this at a runtime path,
             # e.g. a sops-nix/agenix secret or an EnvironmentFile you manage.
@@ -139,9 +135,9 @@ corresponding TOML keys.
 
 `pi-rpc` keeps `pi --mode rpc` subprocesses alive and reuses them for later
 requests; `[session] workers` caps the total number of live agents. The `pi`
-binary itself is not packaged here: take it from
-[llm-agents.nix](https://github.com/numtide/llm-agents.nix)
-(`nix run github:numtide/llm-agents.nix#pi`) and add it to `extraPackages`.
+binary comes from [llm-agents.nix](https://github.com/numtide/llm-agents.nix)
+and is re-exported here as `packages.<system>.pi` (or `pkgs.pi` with the
+overlay); add it to `extraPackages`.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
