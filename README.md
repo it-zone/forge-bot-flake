@@ -55,6 +55,14 @@ until then it comes from the `forge-bot` flake input
             # e.g. a sops-nix/agenix secret or an EnvironmentFile you manage.
             environmentFile = config.sops.secrets."forge-bot/env".path;
 
+            # Pi provider/model defaults and credentials. auth.json is
+            # installed from a runtime secret (the output of `pi /login`).
+            pi.settings = {
+              defaultProvider = "anthropic";
+              defaultModel = "claude-sonnet-4-5";
+            };
+            # pi.authFile = config.sops.secrets."pi/auth".path;
+
             settings = {
               bind = "127.0.0.1:8080";
               mention = "@agent";
@@ -123,6 +131,9 @@ corresponding TOML keys.
 | `extraPackages` | `[ ]` | Extra `PATH` entries (agent CLIs); `git` is always there |
 | `preStartCheck` | `true` | Run `forge-bot … check` as `ExecStartPre` |
 | `subcommand` | `"serve"` | `serve` (webhooks) or `poll` (polling only, no webhook secret) |
+| `pi.settings` | `{ }` | `~/.pi/agent/settings.json` (pi provider/model defaults) |
+| `pi.models` | `{ }` | `~/.pi/agent/models.json` (extra providers/endpoints) |
+| `pi.authFile` | `null` | Runtime secret copied to `~/.pi/agent/auth.json` (0600, never in the store) |
 
 ### How the FHS layout maps
 
@@ -155,6 +166,13 @@ overlay); add it to `extraPackages`.
 | `no_session` | `false` | Disable pi session persistence (`--no-session`) |
 | `session_per_conversation` | `true` | Keep one backend session per conversation |
 | `env` | `{ }` | Extra environment variables for spawned agents |
+
+forge-bot does not configure pi's provider, model or credentials: pi reads the
+`~/.pi/agent` directory of the account it runs as. Pin them with
+`services.forge-bot.pi.settings` (e.g. `defaultProvider`, `defaultModel`),
+`pi.models` for extra endpoints, and `pi.authFile` to install `auth.json` from a
+runtime secret (the output of `pi /login`, kept out of the store). A
+`[users.*].agent_model` is appended as `--model`.
 
 ## home-manager
 

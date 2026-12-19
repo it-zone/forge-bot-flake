@@ -16,8 +16,35 @@ let
     ;
 
   toml = pkgs.formats.toml { };
+  json = pkgs.formats.json { };
   generatedConfig = toml.generate "forge-bot.toml" cfg.settings;
   configPath = if cfg.configFile != null then cfg.configFile else generatedConfig;
+
+  piSettings = json.generate "pi-settings.json" cfg.pi.settings;
+  piModels = json.generate "pi-models.json" cfg.pi.models;
+
+  # Files pi reads from the agent directory of the account it runs as.
+  piCommands = lib.concatLists (
+    lib.mapAttrsToList (
+      name: user:
+      let
+        agentDir = "${user.home}/.pi/agent";
+        install = "${pkgs.coreutils}/bin/install";
+      in
+      lib.optional (
+        cfg.pi.settings != { } || cfg.pi.models != { } || cfg.pi.authFile != null
+      ) "${install} -d -o ${name} -g ${name} -m 0700 ${agentDir}"
+      ++ lib.optional (
+        cfg.pi.settings != { }
+      ) "${install} -o ${name} -g ${name} -m 0600 ${piSettings} ${agentDir}/settings.json"
+      ++ lib.optional (
+        cfg.pi.models != { }
+      ) "${install} -o ${name} -g ${name} -m 0600 ${piModels} ${agentDir}/models.json"
+      ++ lib.optional (
+        cfg.pi.authFile != null
+      ) "${install} -o ${name} -g ${name} -m 0600 ${cfg.pi.authFile} ${agentDir}/auth.json"
+    ) cfg.hostUsers
+  );
 
   # systemd StateDirectory is relative to /var/lib.
   stateDirectory =
@@ -158,6 +185,46 @@ in
         webhooks.
       '';
     };
+
+    pi = mkOption {
+      default = { };
+      description = ''
+        Pi coding-agent configuration written into the agent directory
+        (`~/.pi/agent`) of every account in {option}`hostUsers` before the
+        service starts. forge-bot itself does not configure pi's provider or
+        model.
+      '';
+      type = types.submodule {
+        options = {
+          settings = mkOption {
+            type = json.type;
+            default = { };
+            description = ''
+              Content of `settings.json`, e.g.
+              `{ defaultProvider = "anthropic"; defaultModel = "claude-sonnet-4-5"; }`.
+            '';
+          };
+          models = mkOption {
+            type = json.type;
+            default = { };
+            description = ''
+              Content of `models.json`: extra providers, endpoints and model
+              metadata.
+            '';
+          };
+          authFile = mkOption {
+            type = types.nullOr types.path;
+            default = null;
+            description = ''
+              Runtime secret file whose content is pi's `auth.json` (API keys
+              or OAuth tokens, normally produced by `pi /login`). It is copied
+              to `auth.json` with mode 0600, so the credential never enters the
+              Nix store.
+            '';
+          };
+        };
+      };
+    };
   };
 
   config = mkMerge [
@@ -211,10 +278,12 @@ in
         serviceConfig = {
           Type = "simple";
           ExecStart = "${cfg.package}/bin/forge-bot --config ${configPath} ${cfg.subcommand}";
-          ExecStartPre = (
-            lib.optional cfg.preStartCheck "${cfg.package}/bin/forge-bot --config ${configPath} check"
-            ++ lib.optional (stateDirectory == null) "${pkgs.coreutils}/bin/mkdir -p ${cfg.stateDir}/state"
-          );
+          ExecStartPre =
+            piCommands
+            ++ (
+              lib.optional cfg.preStartCheck "${cfg.package}/bin/forge-bot --config ${configPath} check"
+              ++ lib.optional (stateDirectory == null) "${pkgs.coreutils}/bin/mkdir -p ${cfg.stateDir}/state"
+            );
           WorkingDirectory = cfg.stateDir;
           EnvironmentFile = lib.mkIf (cfg.environmentFile != null) cfg.environmentFile;
           Restart = "on-failure";
