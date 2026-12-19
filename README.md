@@ -128,12 +128,14 @@ corresponding TOML keys.
 | `debug` | `false` | Set `RUST_LOG=forge_bot=debug` (an explicit `RUST_LOG` in `environment` wins) |
 | `stateDir` | `/var/lib/forge-bot` | Gateway state (session dir is `stateDir/state`) |
 | `hostUsers` | `{ }` | System accounts for `[users.*].host_user` |
-| `extraPackages` | `[ ]` | Extra `PATH` entries (agent CLIs); `git` is always there |
+| `extraPackages` | `[ ]` | Extra `PATH` entries (agent CLIs); `git` and `fj` are always there |
 | `preStartCheck` | `true` | Run `forge-bot … check` as `ExecStartPre` |
 | `subcommand` | `"serve"` | `serve` (webhooks) or `poll` (polling only, no webhook secret) |
 | `pi.settings` | `{ }` | `~/.pi/agent/settings.json` (pi provider/model defaults) |
 | `pi.models` | `{ }` | `~/.pi/agent/models.json` (extra providers/endpoints) |
 | `pi.authFile` | `null` | Runtime secret copied to `~/.pi/agent/auth.json` (0600, never in the store) |
+| `fj.host` | `settings.forgejo.base_url` | Forgejo host agents use with `fj` |
+| `fj.tokenEnv` | `null` | Environment variable (e.g. `FORGEJO_TOKEN`) written to each account's `fj` login; `null` disables it |
 
 ### How the FHS layout maps
 
@@ -146,6 +148,7 @@ corresponding TOML keys.
 | `/var/lib/forge-bot` | `stateDir` (`StateDirectory`) |
 | `/var/log/forge-bot/forge-bot.log` | journald: `journalctl -u forge-bot` |
 | `useradd` for `[users.*].host_user` | `hostUsers` |
+| `fj` (forgejo-cli) for agents | always on the service `PATH` (`forgejo-cli`); login from `fj.tokenEnv` |
 | `contrib/register-webhook.sh` etc. | `forge-bot-tools` |
 
 ## Pi agent (`pi_rpc`)

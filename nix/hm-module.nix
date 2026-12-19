@@ -23,6 +23,60 @@ let
   piSettings = json.generate "pi-settings.json" cfg.pi.settings;
   piModels = json.generate "pi-models.json" cfg.pi.models;
 
+  # Host key fj uses in keys.json: no scheme, no default port, no path.
+  fjHostRaw = if cfg.fj.host != null then cfg.fj.host else cfg.settings.forgejo.base_url or "";
+  fjHost =
+    let
+      noScheme = lib.removePrefix "https://" (lib.removePrefix "http://" fjHostRaw);
+      hostPort = lib.head (lib.splitString "/" noScheme);
+    in
+    if lib.hasPrefix "https://" fjHostRaw then
+      lib.removeSuffix ":443" hostPort
+    else if lib.hasPrefix "http://" fjHostRaw then
+      lib.removeSuffix ":80" hostPort
+    else
+      hostPort;
+
+  # fj (forgejo-cli) keeps its logins in keys.json. Write the bot token
+  # there instead of asking for a manual `fj auth add-token`.
+  fjLogin = pkgs.writeShellApplication {
+    name = "forge-bot-fj-login";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.jq
+    ];
+    text = ''
+      set -eu
+      user=$1 home=$2 host=$3 token_var=$4
+      token=''${!token_var:-}
+      if [ -z "$token" ]; then
+        echo "forge-bot-fj-login: $token_var is unset; skipping the fj login" >&2
+        exit 0
+      fi
+      dir=$home/.local/share/forgejo-cli
+      keys=$dir/keys.json
+      owner=()
+      if [ "$(id -u)" = 0 ]; then
+        owner=(-o "$user" -g "$user")
+      fi
+      install -d "''${owner[@]}" -m 0700 "$dir"
+      tmp=$(mktemp)
+      trap 'rm -f "$tmp"' EXIT
+      if [ -s "$keys" ]; then
+        jq --arg host "$host" --arg token "$token" \
+          '.hosts[$host] = {type: "Application", token: $token}' "$keys" > "$tmp"
+      else
+        jq -n --arg host "$host" --arg token "$token" \
+          '{hosts: {($host): {type: "Application", token: $token}}, aliases: {}, default_ssh: []}' > "$tmp"
+      fi
+      install "''${owner[@]}" -m 0600 "$tmp" "$keys"
+    '';
+  };
+
+  fjCommands =
+    lib.optional (cfg.fj.tokenEnv != null)
+      "${fjLogin}/bin/forge-bot-fj-login ${config.home.username} ${config.home.homeDirectory} ${lib.escapeShellArg fjHost} ${cfg.fj.tokenEnv}";
+
   # Files pi reads from the agent directory of the user service.
   piCommands =
     let
@@ -127,6 +181,37 @@ in
       '';
     };
 
+    fj = mkOption {
+      default = { };
+      description = ''
+        Login for `fj` (forgejo-cli), the forge CLI the agent prompt tells
+        agents to use. When {option}`fj.tokenEnv` is set,
+        `~/.local/share/forgejo-cli/keys.json` is written from that environment
+        variable before the service starts.
+      '';
+      type = types.submodule {
+        options = {
+          host = mkOption {
+            type = types.nullOr types.str;
+            default = null;
+            description = ''
+              Forgejo host, e.g. `https://git.it-zone.org`. Defaults to
+              `settings.forgejo.base_url`.
+            '';
+          };
+          tokenEnv = mkOption {
+            type = types.nullOr types.str;
+            default = null;
+            description = ''
+              Name of the environment variable holding the token, usually
+              `FORGEJO_TOKEN` from {option}`environmentFile`. `null` disables
+              the login.
+            '';
+          };
+        };
+      };
+    };
+
     pi = mkOption {
       default = { };
       description = ''
@@ -181,10 +266,18 @@ in
           assertion = cfg.configFile != null || cfg.settings != { };
           message = "services.forge-bot needs either settings or configFile.";
         }
+        {
+          assertion = cfg.fj.tokenEnv == null || fjHost != "";
+          message = "services.forge-bot.fj.tokenEnv needs fj.host or settings.forgejo.base_url.";
+        }
       ];
     })
 
     (mkIf (cfg.enable && cfg.package != null) {
+      # `fj` for the agent: the prompt tells agents to use forgejo-cli, which
+      # authenticates from ~/.local/share/forgejo-cli/keys.json.
+      home.packages = [ pkgs.forgejo-cli ];
+
       systemd.user.services.forge-bot = {
         Unit = {
           Description = "forge-bot - forge @mention bridge";
@@ -197,6 +290,7 @@ in
           ExecStart = "${cfg.package}/bin/forge-bot --config ${configPath} ${cfg.subcommand}";
           ExecStartPre =
             piCommands
+            ++ fjCommands
             ++ [
               "${pkgs.coreutils}/bin/mkdir -p ${cfg.stateDir}/state"
             ]
