@@ -87,6 +87,19 @@ in
         errors show up in the journal instead of a restart loop.
       '';
     };
+
+    subcommand = mkOption {
+      type = types.enum [
+        "serve"
+        "poll"
+      ];
+      default = "serve";
+      description = ''
+        forge-bot subcommand to run. `serve` runs the webhook server (plus the
+        poller when `[poller] enabled` is set); `poll` runs only the polling
+        ingester and needs no webhook secret.
+      '';
+    };
   };
 
   config = mkMerge [
@@ -116,7 +129,7 @@ in
         };
 
         Service = {
-          ExecStart = "${cfg.package}/bin/forge-bot --config ${configPath} serve";
+          ExecStart = "${cfg.package}/bin/forge-bot --config ${configPath} ${cfg.subcommand}";
           ExecStartPre = [
             "${pkgs.coreutils}/bin/mkdir -p ${cfg.stateDir}/state"
           ]

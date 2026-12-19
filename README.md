@@ -117,6 +117,7 @@ corresponding TOML keys.
 | `hostUsers` | `{ }` | System accounts for `[users.*].host_user` |
 | `extraPackages` | `[ ]` | Extra `PATH` entries (agent CLIs); `git` is always there |
 | `preStartCheck` | `true` | Run `forge-bot … check` as `ExecStartPre` |
+| `subcommand` | `"serve"` | `serve` (webhooks) or `poll` (polling only, no webhook secret) |
 
 ### How the FHS layout maps
 
