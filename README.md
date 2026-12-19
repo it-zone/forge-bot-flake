@@ -39,6 +39,10 @@ until then it comes from the `forge-bot` flake input
           services.forge-bot = {
             enable = true;
 
+            # "serve" waits for Forgejo webhooks; "poll" only pulls from
+            # Forgejo (no webhook secret or open port needed).
+            subcommand = "serve";
+
             # One account per [users.*].host_user value.
             hostUsers.agent = { };
 
@@ -159,6 +163,8 @@ overlay); add it to `extraPackages`.
 
   services.forge-bot = {
     enable = true;
+    # The user service is usually run in polling-only mode.
+    subcommand = "poll";
     package = forge-bot-flake.packages.${pkgs.stdenv.hostPlatform.system}.default;
     settings = { /* … */ };
     environmentFile = "${config.xdg.configHome}/forge-bot/env";
