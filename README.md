@@ -16,7 +16,7 @@ FHS-style installer (`contrib/install-system.sh`, `/etc/forge-bot`,
 | `nixosModules.default` | `services.forge-bot` (system service) |
 | `homeModules.default` | `services.forge-bot` (systemd user service) |
 | `devShells.<system>.default` | Rust toolchain |
-| `formatter.<system>` | `nixfmt-rfc-style` |
+| `formatter.<system>` | `nixfmt` |
 
 The source is taken from this repository when a `Cargo.toml` sits at its root;
 until then it comes from the `forge-bot` flake input
@@ -26,9 +26,13 @@ until then it comes from the `forge-bot` flake input
 
 ```nix
 {
-  inputs.forge-bot-flake.url = "github:it-zone/forge-bot-flake";
+  inputs = {
+    forge-bot-flake.url = "github:it-zone/forge-bot-flake";
+    # pi comes from numtide's agent flake.
+    llm-agents.url = "github:numtide/llm-agents.nix";
+  };
 
-  outputs = { nixpkgs, forge-bot-flake, ... }: {
+  outputs = { nixpkgs, forge-bot-flake, llm-agents, ... }: {
     nixosConfigurations.host = nixpkgs.lib.nixosSystem {
       modules = [
         forge-bot-flake.nixosModules.default
@@ -41,8 +45,11 @@ until then it comes from the `forge-bot` flake input
             # One account per [users.*].host_user value.
             hostUsers.agent = { };
 
-            # Agent CLIs available to the service.
-            extraPackages = with pkgs; [ codex ];
+            # Agent CLIs available to the service. pi-rpc runs `pi --mode rpc`,
+            # so the service needs the `pi` binary on PATH.
+            extraPackages = [
+              llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.pi
+            ];
 
             # Secrets, never in the store. Point this at a runtime path,
             # e.g. a sops-nix/agenix secret or an EnvironmentFile you manage.
@@ -51,7 +58,7 @@ until then it comes from the `forge-bot` flake input
             settings = {
               bind = "127.0.0.1:8080";
               mention = "@agent";
-              agent_sequence = [ "codex" "pi-rpc" ];
+              agent_sequence = [ "pi-rpc" ];
 
               forgejo = {
                 base_url = "http://127.0.0.1:3000";
@@ -69,6 +76,17 @@ until then it comes from the `forge-bot` flake input
               };
 
               workspace.enabled = true;
+
+              # Long-lived Pi RPC agent pool: keeps `pi --mode rpc`
+              # processes alive and reuses idle ones.
+              pi_rpc = {
+                command = "pi";
+                idle_ttl_secs = 900;
+                timeout_secs = 0; # 0 = no wall-clock limit
+                approve = true;
+                no_session = false;
+                session_per_conversation = true;
+              };
             };
           };
         })
@@ -116,6 +134,25 @@ corresponding TOML keys.
 | `/var/log/forge-bot/forge-bot.log` | journald: `journalctl -u forge-bot` |
 | `useradd` for `[users.*].host_user` | `hostUsers` |
 | `contrib/register-webhook.sh` etc. | `forge-bot-tools` |
+
+## Pi agent (`pi_rpc`)
+
+`pi-rpc` keeps `pi --mode rpc` subprocesses alive and reuses them for later
+requests; `[session] workers` caps the total number of live agents. The `pi`
+binary itself is not packaged here: take it from
+[llm-agents.nix](https://github.com/numtide/llm-agents.nix)
+(`nix run github:numtide/llm-agents.nix#pi`) and add it to `extraPackages`.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `command` | `"pi"` | `pi` executable to run |
+| `args` | `[ ]` | Extra arguments after `--mode rpc` |
+| `idle_ttl_secs` | `900` | Kill an unused agent after this many seconds |
+| `timeout_secs` | `0` | Wall-clock limit per request; `0` disables it |
+| `approve` | `true` | Pass `--approve` (trust project-local files) |
+| `no_session` | `false` | Disable pi session persistence (`--no-session`) |
+| `session_per_conversation` | `true` | Keep one backend session per conversation |
+| `env` | `{ }` | Extra environment variables for spawned agents |
 
 ## home-manager
 
