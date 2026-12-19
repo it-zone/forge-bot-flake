@@ -67,6 +67,11 @@ in
       '';
     };
 
+    debug = mkEnableOption ''
+      debug logging: sets `RUST_LOG=forge_bot=debug` unless
+      {option}`environment` already defines `RUST_LOG`
+    '';
+
     environmentFile = mkOption {
       type = types.nullOr types.path;
       default = null;
@@ -200,6 +205,7 @@ in
         environment = {
           FORGE_BOT_SESSION_DIR = "${cfg.stateDir}/state";
         }
+        // lib.optionalAttrs cfg.debug { RUST_LOG = "forge_bot=debug"; }
         // cfg.environment;
 
         serviceConfig = {

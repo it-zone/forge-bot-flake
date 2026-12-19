@@ -70,6 +70,11 @@ in
       '';
     };
 
+    debug = mkEnableOption ''
+      debug logging: sets `RUST_LOG=forge_bot=debug` unless
+      {option}`environment` already defines `RUST_LOG`
+    '';
+
     stateDir = mkOption {
       type = types.str;
       default = "${config.xdg.stateHome}/forge-bot";
@@ -138,10 +143,13 @@ in
           Restart = "on-failure";
           RestartSec = 5;
           UMask = "0077";
-          Environment = [
-            "FORGE_BOT_SESSION_DIR=${cfg.stateDir}/state"
-          ]
-          ++ lib.mapAttrsToList (name: value: "${name}=${value}") cfg.environment;
+          Environment = lib.mapAttrsToList (name: value: "${name}=${value}") (
+            {
+              FORGE_BOT_SESSION_DIR = "${cfg.stateDir}/state";
+            }
+            // lib.optionalAttrs cfg.debug { RUST_LOG = "forge_bot=debug"; }
+            // cfg.environment
+          );
           EnvironmentFile = lib.mkIf (cfg.environmentFile != null) [ cfg.environmentFile ];
         };
 

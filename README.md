@@ -117,6 +117,7 @@ corresponding TOML keys.
 | `configFile` | `null` | Use an existing TOML file instead of `settings` |
 | `environment` | `{ }` | Non-secret environment variables |
 | `environmentFile` | `null` | systemd `EnvironmentFile` for secrets |
+| `debug` | `false` | Set `RUST_LOG=forge_bot=debug` (an explicit `RUST_LOG` in `environment` wins) |
 | `stateDir` | `/var/lib/forge-bot` | Gateway state (session dir is `stateDir/state`) |
 | `hostUsers` | `{ }` | System accounts for `[users.*].host_user` |
 | `extraPackages` | `[ ]` | Extra `PATH` entries (agent CLIs); `git` is always there |
