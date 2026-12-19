@@ -174,6 +174,72 @@ forge-bot does not configure pi's provider, model or credentials: pi reads the
 runtime secret (the output of `pi /login`, kept out of the store). A
 `[users.*].agent_model` is appended as `--model`.
 
+`auth.json` is a JSON object keyed by provider ID, normally written by
+`pi /login`:
+
+```json
+{
+  "anthropic": {
+    "type": "api_key",
+    "key": "sk-ant-..."
+  },
+  "opencode": {
+    "type": "api_key",
+    "key": "sk-..."
+  }
+}
+```
+
+Provider IDs match the ones pi uses in `--model` (e.g. `anthropic`, `openai`,
+`opencode`, `opencode-go`). A `key` may also be a `!command` that pi runs to
+fetch the secret from a password manager at runtime.
+
+### Custom OpenAI-compatible endpoint
+
+Point pi at any OpenAI-compatible server (Ollama, LM Studio, vLLM, SGLang, a
+proxy) by adding a provider with `pi.models`:
+
+```nix
+services.forge-bot.pi = {
+  settings = {
+    defaultProvider = "local";
+    defaultModel = "qwen2.5-coder";
+  };
+  models.providers.local = {
+    baseUrl = "http://127.0.0.1:11434/v1";
+    # openai-completions, openai-responses, anthropic-messages or google-generative-ai
+    api = "openai-completions";
+    models = [
+      {
+        id = "qwen2.5-coder";
+        name = "Qwen 2.5 Coder";
+        contextWindow = 131072;
+        maxTokens = 8192;
+      }
+    ];
+  };
+};
+```
+
+Authenticate the provider through `pi.authFile`, using the same provider ID in
+`auth.json`:
+
+```json
+{ "local": { "type": "api_key", "key": "sk-..." } }
+```
+
+Notes:
+
+- Environment variables do not reach pi: forge-bot starts agents with a
+  scrubbed environment, so `$ENV` interpolation and provider env vars (such as
+  `OPENAI_API_KEY`) have no effect. Use `pi.authFile` or a `!command` key.
+- Do not put secrets in `pi.models`: the generated JSON lives in the
+  world-readable Nix store.
+- `[users.*].agent_model` is appended as `--model` and overrides the defaults
+  per user (e.g. `agent_model = "local/qwen2.5-coder"`).
+- Set `authHeader = true` if the endpoint expects `Authorization: Bearer`.
+- To route a built-in provider through a proxy, set only its `baseUrl`.
+
 ## home-manager
 
 ```nix
