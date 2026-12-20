@@ -27,6 +27,7 @@ rustPlatform.buildRustPackage {
   patches = [
     ../patches/mkdir-path.patch
     ../patches/forgejo-result-reply.patch
+    ../patches/forgejo-per-user-token-env.patch
   ];
 
   # The test suite spawns agents and touches the host; keep it opt-in.

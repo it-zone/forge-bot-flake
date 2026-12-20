@@ -115,6 +115,12 @@ services.forge-bot.package =
 environment file (`KEY=value` per line); environment variables override the
 corresponding TOML keys.
 
+Every `[users.<id>]` can take its own token from the same file as
+`FORGEJO_TOKEN_<LOGIN>` (the effective login upper-cased, non-alphanumerics
+replaced by `_`, e.g. `FORGEJO_TOKEN_AAA` or
+`FORGEJO_TOKEN_BIMBOT_REVIEWER`). An explicit `[users.<id>].token` wins over
+the environment; the default user still falls back to `FORGEJO_TOKEN`.
+
 ### Options
 
 | Option | Default | Meaning |

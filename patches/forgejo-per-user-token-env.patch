@@ -1,0 +1,41 @@
+--- a/src/config.rs
++++ b/src/config.rs
+@@ -270,6 +270,38 @@
+                 forgejo.bot_username = Some(v);
+             }
+         }
++
++        // Per-user tokens share the environment file with the bot token:
++        // FORGEJO_TOKEN_<USER>, where USER is the effective login upper-cased
++        // with every non-alphanumeric byte replaced by `_` (for example
++        // `bimbot-reviewer` -> FORGEJO_TOKEN_BIMBOT_REVIEWER). An explicit
++        // `[users.<id>].token` always wins.
++        let logins: Vec<(String, String)> = self
++            .users
++            .iter()
++            .map(|(id, user)| (id.clone(), self.effective_login(id, user.role)))
++            .collect();
++        for (id, login) in logins {
++            let Some(user) = self.users.get_mut(&id) else {
++                continue;
++            };
++            if user.token.is_some() {
++                continue;
++            }
++            let suffix: String = login
++                .chars()
++                .map(|c| {
++                    if c.is_ascii_alphanumeric() {
++                        c.to_ascii_uppercase()
++                    } else {
++                        '_'
++                    }
++                })
++                .collect();
++            if let Ok(v) = std::env::var(format!("FORGEJO_TOKEN_{suffix}")) {
++                user.token = Some(v);
++            }
++        }
+     }
+ 
+     /// Resolve the trigger string to its canonical form.
