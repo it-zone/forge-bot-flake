@@ -1,0 +1,68 @@
+diff --git a/src/poller.rs b/src/poller.rs
+index a29d563..679a220 100644
+--- a/src/poller.rs
++++ b/src/poller.rs
+@@ -124,6 +124,9 @@ impl Poller {
+             if let Err(error) = self.poll_reviews(&base, token.as_deref(), &repo).await {
+                 tracing::warn!(repo = %repo, %error, "failed to poll reviews");
+             }
++            if let Err(error) = self.poll_descriptions(&base, token.as_deref(), &repo).await {
++                tracing::warn!(repo = %repo, %error, "failed to poll descriptions");
++            }
+         }
+ 
+         self.persist();
+@@ -443,6 +446,53 @@ impl Poller {
+         Ok(())
+     }
+ 
++    /// Mentions in an issue or pull-request description are not comments, so
++    /// the comment stream never sees them. Poll descriptions with their own
++    /// cursor and feed them through the webhook parser: the delivery key
++    /// hashes the body, so an unchanged description is deduped while an edit
++    /// is a new delivery.
++    async fn poll_descriptions(&self, base: &str, token: Option<&str>, repo: &str) -> Result<()> {
++        let key = format!("{repo}:descriptions");
++        let since = self.since_for(&key);
++        let url = format!("{base}/api/v1/repos/{repo}/issues");
++        let Some(issues) = self
++            .fetch_pages(&url, token, &[("state", "all"), ("since", &since)])
++            .await?
++        else {
++            return Ok(());
++        };
++        for issue in issues {
++            let is_pull_request = issue["pull_request"].is_object();
++            let event = if is_pull_request {
++                "pull_request"
++            } else {
++                "issues"
++            };
++            // The API object is shaped like the webhook issue payload. The
++            // poller cannot know who edited a description, so an edit is
++            // attributed to the object author.
++            let payload = serde_json::json!({
++                "action": "opened",
++                "issue": issue,
++                "repository": { "full_name": repo },
++            });
++            let raw = serde_json::to_vec(&payload)?;
++            for message in
++                crate::forge::parse_description_payload(ForgeKind::Forgejo, base, &raw, event)?
++            {
++                self.dispatch_message(message).await?;
++            }
++        }
++        // Keep a one-second overlap for API timestamps with second precision;
++        // the delivery key dedupes a description seen twice.
++        let mut cursor = self.cursor(&key);
++        cursor.last_time = Some(
++            (Utc::now() - chrono::Duration::seconds(1)).to_rfc3339_opts(SecondsFormat::Secs, true),
++        );
++        self.set_cursor(&key, cursor);
++        Ok(())
++    }
++
+     async fn fetch_pages(
+         &self,
+         url: &str,
