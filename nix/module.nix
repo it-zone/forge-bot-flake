@@ -363,6 +363,9 @@ in
         path = [
           pkgs.git
           pkgs.forgejo-cli
+          # Agent CLIs run their shell tool through `sh -c`; without a shell
+          # on PATH every bash tool call fails and agents cannot use `fj`.
+          pkgs.bash
           cfg.package
         ]
         ++ cfg.extraPackages;
