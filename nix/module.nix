@@ -22,6 +22,7 @@ let
 
   piSettings = json.generate "pi-settings.json" cfg.pi.settings;
   piModels = json.generate "pi-models.json" cfg.pi.models;
+  piMcp = json.generate "pi-mcp.json" { mcpServers = cfg.pi.mcpServers; };
 
   # Host key fj uses in keys.json: no scheme, no default port, no path.
   fjHostRaw = if cfg.fj.host != null then cfg.fj.host else cfg.settings.forgejo.base_url or "";
@@ -90,7 +91,10 @@ let
         install = "${pkgs.coreutils}/bin/install";
       in
       lib.optional (
-        cfg.pi.settings != { } || cfg.pi.models != { } || cfg.pi.authFile != null
+        cfg.pi.settings != { }
+        || cfg.pi.models != { }
+        || cfg.pi.mcpServers != { }
+        || cfg.pi.authFile != null
       ) "${install} -d -o ${name} -g ${name} -m 0700 ${agentDir}"
       ++ lib.optional (
         cfg.pi.settings != { }
@@ -98,6 +102,9 @@ let
       ++ lib.optional (
         cfg.pi.models != { }
       ) "${install} -o ${name} -g ${name} -m 0600 ${piModels} ${agentDir}/models.json"
+      ++ lib.optional (
+        cfg.pi.mcpServers != { }
+      ) "${install} -o ${name} -g ${name} -m 0600 ${piMcp} ${agentDir}/mcp.json"
       ++ lib.optional (
         cfg.pi.authFile != null
       ) "${install} -o ${name} -g ${name} -m 0600 ${cfg.pi.authFile} ${agentDir}/auth.json"
@@ -299,6 +306,32 @@ in
             description = ''
               Content of `models.json`: extra providers, endpoints and model
               metadata.
+            '';
+          };
+          mcpServers = mkOption {
+            type = json.type;
+            default = { };
+            example = {
+              filesystem = {
+                command = "npx";
+                args = [
+                  "-y"
+                  "@modelcontextprotocol/server-filesystem"
+                  "/var/lib/forge-bot"
+                ];
+              };
+            };
+            description = ''
+              MCP servers written to the `mcpServers` object of `mcp.json` in
+              the agent directory (`~/.pi/agent`). Each entry is a stdio
+              server (`command`, `args`, `env`) or a streamable HTTP server
+              (`url`, `headers`). The server commands must be on the service
+              `PATH` (see {option}`extraPackages`).
+
+              The generated file lives in the world-readable Nix store: do not
+              put secrets here. pi expands `''${VAR}` references from its
+              environment, and agent environment variables can be set with
+              `settings.pi_rpc.env`.
             '';
           };
           authFile = mkOption {

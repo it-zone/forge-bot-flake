@@ -139,6 +139,7 @@ the environment; the default user still falls back to `FORGEJO_TOKEN`.
 | `subcommand` | `"serve"` | `serve` (webhooks) or `poll` (polling only, no webhook secret) |
 | `pi.settings` | `{ }` | `~/.pi/agent/settings.json` (pi provider/model defaults) |
 | `pi.models` | `{ }` | `~/.pi/agent/models.json` (extra providers/endpoints) |
+| `pi.mcpServers` | `{ }` | `mcpServers` object of `~/.pi/agent/mcp.json` (MCP servers available to the agent) |
 | `pi.authFile` | `null` | Runtime secret copied to `~/.pi/agent/auth.json` (0600, never in the store) |
 | `fj.host` | `settings.forgejo.base_url` | Forgejo host agents use with `fj` |
 | `fj.tokenEnv` | `null` | Environment variable (e.g. `FORGEJO_TOKEN`) written to each account's `fj` login; `null` disables it |
@@ -179,9 +180,10 @@ overlay); add it to `extraPackages`.
 forge-bot does not configure pi's provider, model or credentials: pi reads the
 `~/.pi/agent` directory of the account it runs as. Pin them with
 `services.forge-bot.pi.settings` (e.g. `defaultProvider`, `defaultModel`),
-`pi.models` for extra endpoints, and `pi.authFile` to install `auth.json` from a
-runtime secret (the output of `pi /login`, kept out of the store). A
-`[users.*].agent_model` is appended as `--model`.
+`pi.models` for extra endpoints, `pi.mcpServers` for MCP servers, and
+`pi.authFile` to install `auth.json` from a runtime secret (the output of
+`pi /login`, kept out of the store). A `[users.*].agent_model` is appended as
+`--model`.
 
 `auth.json` is a JSON object keyed by provider ID, normally written by
 `pi /login`:
@@ -202,6 +204,37 @@ runtime secret (the output of `pi /login`, kept out of the store). A
 Provider IDs match the ones pi uses in `--model` (e.g. `anthropic`, `openai`,
 `opencode`, `opencode-go`). A `key` may also be a `!command` that pi runs to
 fetch the secret from a password manager at runtime.
+
+### MCP servers
+
+Give the agent extra tools by declaring MCP servers; they are written to
+`~/.pi/agent/mcp.json` and exposed by pi as tools and resources:
+
+```nix
+services.forge-bot.pi.mcpServers = {
+  # stdio server
+  filesystem = {
+    command = "npx";
+    args = [ "-y" "@modelcontextprotocol/server-filesystem" "/var/lib/forge-bot" ];
+  };
+  # streamable HTTP server
+  docs = {
+    url = "https://example.com/mcp";
+    headers.Authorization = "Bearer ${DOCS_TOKEN}";
+  };
+};
+```
+
+Notes:
+
+- Server commands must be on the service `PATH`: add their packages (here
+  `npx`) with `extraPackages`.
+- Do not put secrets in `pi.mcpServers`: the generated JSON lives in the
+  world-readable Nix store. pi expands `${VAR}` references from its
+  environment; pass such variables through `settings.pi_rpc.env`.
+- forge-bot writes the user-level file. A project-level `.pi/mcp.json` in the
+  agent workspace is read by pi as well (it needs project trust, which
+  `approve = true` grants) and overrides entries with the same name.
 
 ### Custom OpenAI-compatible endpoint
 
