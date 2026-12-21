@@ -218,10 +218,11 @@ services.forge-bot.pi.mcpServers = {
     command = "npx";
     args = [ "-y" "@modelcontextprotocol/server-filesystem" "/var/lib/forge-bot" ];
   };
-  # streamable HTTP server
+  # streamable HTTP server; ''${DOCS_TOKEN} stays literal in Nix and is
+  # filled in from the service environment at start
   docs = {
     url = "https://example.com/mcp";
-    headers.Authorization = "Bearer ${DOCS_TOKEN}";
+    headers.Authorization = "Bearer ''${DOCS_TOKEN}";
   };
 };
 ```
@@ -230,12 +231,15 @@ Notes:
 
 - Server commands must be on the service `PATH`: add their packages (here
   `npx`) with `extraPackages`.
-- Do not put secrets in `pi.mcpServers`: the generated JSON lives in the
-  world-readable Nix store. pi expands `${VAR}` references from its
-  environment; pass such variables through `settings.pi_rpc.env`.
+- `''${VAR}` references are rendered from the unit environment when the
+  service starts, so keep the value in `environmentFile` (`DOCS_TOKEN=…`): the
+  secret never enters the store. The rendered `mcp.json` is installed `0600`
+  for the host user; an unset variable is left empty with a warning in the
+  journal. Escape the reference as `''${VAR}` in Nix source.
 - forge-bot writes the user-level file. A project-level `.pi/mcp.json` in the
   agent workspace is read by pi as well (it needs project trust, which
-  `approve = true` grants) and overrides entries with the same name.
+  `approve = true` grants) and overrides entries with the same name - but it
+  is not rendered, so keep secrets out of it.
 
 ### Skills
 

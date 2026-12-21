@@ -24,6 +24,39 @@ let
   piModels = json.generate "pi-models.json" cfg.pi.models;
   piMcp = json.generate "pi-mcp.json" { mcpServers = cfg.pi.mcpServers; };
 
+  # mcp.json may reference secrets as ${VAR}. Render it at service start from
+  # the unit environment (EnvironmentFile) so tokens never enter the store,
+  # and install the result 0600 for the host user.
+  piMcpRender = pkgs.writeShellApplication {
+    name = "forge-bot-pi-mcp";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.gettext
+      pkgs.gnugrep
+      pkgs.gnused
+    ];
+    text = ''
+      set -eu
+      template=$1 dest=$2
+      shift 2
+      owner=()
+      if [ "$#" -ge 2 ] && [ "$(id -u)" = 0 ]; then
+        owner=(-o "$1" -g "$2")
+      fi
+      names=$(grep -oE '[$][{][A-Za-z_][A-Za-z0-9_]*[}]' "$template" | sort -u | sed 's/[{}]//g' | tr '\n' ' ') || true
+      for name in $names; do
+        var="''${name#\$}"
+        if [ -z "''${!var:-}" ]; then
+          echo "forge-bot-pi-mcp: $var is unset; it will be empty in $dest" >&2
+        fi
+      done
+      tmp=$(mktemp)
+      trap 'rm -f "$tmp"' EXIT
+      envsubst "$names" < "$template" > "$tmp"
+      install "''${owner[@]}" -m 0600 "$tmp" "$dest"
+    '';
+  };
+
   # Host key fj uses in keys.json: no scheme, no default port, no path.
   fjHostRaw = if cfg.fj.host != null then cfg.fj.host else cfg.settings.forgejo.base_url or "";
   fjHost =
@@ -114,7 +147,7 @@ let
       ) "${install} -o ${name} -g ${name} -m 0600 ${piModels} ${agentDir}/models.json"
       ++ lib.optional (
         cfg.pi.mcpServers != { }
-      ) "${install} -o ${name} -g ${name} -m 0600 ${piMcp} ${agentDir}/mcp.json"
+      ) "${piMcpRender}/bin/forge-bot-pi-mcp ${piMcp} ${agentDir}/mcp.json ${name} ${name}"
       ++ lib.optional (
         cfg.pi.authFile != null
       ) "${install} -o ${name} -g ${name} -m 0600 ${cfg.pi.authFile} ${agentDir}/auth.json"
@@ -338,10 +371,11 @@ in
               (`url`, `headers`). The server commands must be on the service
               `PATH` (see {option}`extraPackages`).
 
-              The generated file lives in the world-readable Nix store: do not
-              put secrets here. pi expands `''${VAR}` references from its
-              environment, and agent environment variables can be set with
-              `settings.pi_rpc.env`.
+              The template is generated into the Nix store, but `''${VAR}`
+              references are rendered from the service environment when the
+              unit starts: keep the values in {option}`environmentFile` so
+              secrets do not enter the store. The rendered file is installed
+              `0600` for the host user.
             '';
           };
           skills = mkOption {
