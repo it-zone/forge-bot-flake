@@ -140,7 +140,7 @@ the environment; the default user still falls back to `FORGEJO_TOKEN`.
 | `pi.settings` | `{ }` | `~/.pi/agent/settings.json` (pi provider/model defaults) |
 | `pi.models` | `{ }` | `~/.pi/agent/models.json` (extra providers/endpoints) |
 | `pi.mcpServers` | `{ }` | `mcpServers` object of `~/.pi/agent/mcp.json` (MCP servers available to the agent) |
-| `pi.skills` | `{ }` | Skill directories installed as `~/.pi/agent/skills/<name>` |
+| `pi.skills` | `{ }` | Skills installed as `~/.pi/agent/skills/<name>`: `SKILL.md` text or a directory path |
 | `pi.authFile` | `null` | Runtime secret copied to `~/.pi/agent/auth.json` (0600, never in the store) |
 | `fj.host` | `settings.forgejo.base_url` | Forgejo host agents use with `fj` |
 | `fj.tokenEnv` | `null` | Environment variable (e.g. `FORGEJO_TOKEN`) written to each account's `fj` login; `null` disables it |
@@ -244,33 +244,39 @@ Notes:
 ### Skills
 
 Skills are reusable instruction bundles pi loads on demand (Agent Skills
-format). Pass skill directories - each with a `SKILL.md`, optionally with
-scripts, references and assets - and they are installed for every host user:
+format). Write the `SKILL.md` directly in the configuration - it is installed
+for every host user:
 
 ```nix
-services.forge-bot.pi.skills.code-review = ./skills/code-review;
+services.forge-bot.pi.skills.code-review = ''
+  ---
+  name: code-review
+  description: Review Forgejo repositories and pull requests. Use when asked to review code.
+  ---
+
+  # Code review
+
+  - Anchor every finding to `path:line` and quote the relevant lines in a
+    fenced block.
+  - Order findings by severity and finish with a short overall assessment.
+  - Post the result with `fj`; mention users only when a human decision is
+    needed.
+'';
 ```
 
-```markdown
-<!-- skills/code-review/SKILL.md -->
----
-name: code-review
-description: Review Forgejo repositories and pull requests. Use when asked to review code.
----
+A directory path works too, and is symlinked as the whole skill so it can
+bundle scripts, references and assets next to its `SKILL.md`:
 
-# Code review
-
-- Anchor every finding to `path:line` and quote the relevant lines in a
-  fenced block.
-- Order findings by severity and finish with a short overall assessment.
-- Post the result with `fj`; mention users only when a human decision is
-  needed.
+```nix
+services.forge-bot.pi.skills.pdf-tools = ./skills/pdf-tools;
 ```
 
 Notes:
 
-- Installed as `~/.pi/agent/skills/<name>` (a symlink to the store path).
-  Project skills in `.pi/skills/` of the workspace are read by pi as well.
+- Inline text is installed as `~/.pi/agent/skills/<name>/SKILL.md`; a path
+  (or a single-line absolute path string) is symlinked as
+  `~/.pi/agent/skills/<name>`. Project skills in `.pi/skills/` of the
+  workspace are read by pi as well.
 - pi only advertises each skill's name and description; the full instructions
   are loaded when the task matches, or forced with `/skill:name`.
 - `pi.settings.skills` can list additional skill files or directories.

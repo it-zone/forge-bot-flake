@@ -17,6 +17,13 @@ let
 
   toml = pkgs.formats.toml { };
   json = pkgs.formats.json { };
+
+  # A skill entry is either a directory path (which may bundle scripts,
+  # references and assets) or the SKILL.md text itself.
+  isSkillDir =
+    value:
+    builtins.isPath value
+    || (builtins.isString value && lib.hasPrefix "/" value && !lib.hasInfix "\n" value);
   generatedConfig = toml.generate "forge-bot.toml" cfg.settings;
   configPath = if cfg.configFile != null then cfg.configFile else generatedConfig;
 
@@ -136,7 +143,22 @@ let
       ++ lib.concatLists (
         lib.mapAttrsToList (
           skill: source:
-          lib.singleton "${pkgs.coreutils}/bin/ln -sfn ${source} ${agentDir}/skills/${skill}"
+          let
+            dir = lib.escapeShellArg "${agentDir}/skills/${skill}";
+            storeName = builtins.replaceStrings [ " " "/" ] [ "-" "-" ] skill;
+          in
+          # Drop a previous symlink or generated directory first: the module
+          # owns this path.
+          [ "${pkgs.coreutils}/bin/rm -rf ${dir}" ]
+          ++ (
+            if isSkillDir source then
+              [ "${pkgs.coreutils}/bin/ln -sfn ${lib.escapeShellArg (toString source)} ${dir}" ]
+            else
+              [
+                "${install} -d -o ${name} -g ${name} -m 0700 ${dir}"
+                "${install} -o ${name} -g ${name} -m 0600 ${pkgs.writeText "skill-${storeName}.md" source} ${dir}/SKILL.md"
+              ]
+          )
         ) cfg.pi.skills
       )
       ++ lib.optional (
@@ -379,18 +401,27 @@ in
             '';
           };
           skills = mkOption {
-            type = types.attrsOf types.path;
+            type = types.attrsOf (types.either types.path types.lines);
             default = { };
             example = {
-              code-review = ./skills/code-review;
+              code-review = ''
+                ---
+                name: code-review
+                description: Review code and pull requests.
+                ---
+                Quote the reviewed lines and cite path:line.
+              '';
+              pdf-tools = ./skills/pdf-tools;
             };
             description = ''
-              Skill directories installed as `~/.pi/agent/skills/<name>` for
-              every account in {option}`hostUsers`. Each directory contains a
-              `SKILL.md` (Agent Skills format, see
-              <https://agentskills.io/specification>) and may bundle scripts,
-              references and assets. pi advertises each skill by name and
-              description and loads it only when the task matches.
+              Skills installed as `~/.pi/agent/skills/<name>` for every
+              account in {option}`hostUsers`. A string is written as the
+              skill's `SKILL.md`; a path (or a single-line absolute path
+              string) is symlinked as the whole skill directory, so it can
+              bundle scripts, references and assets. Skills use the Agent
+              Skills format (see <https://agentskills.io/specification>): pi
+              advertises each skill by name and description and loads it only
+              when the task matches.
             '';
           };
           authFile = mkOption {
