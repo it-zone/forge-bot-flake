@@ -140,6 +140,7 @@ the environment; the default user still falls back to `FORGEJO_TOKEN`.
 | `pi.settings` | `{ }` | `~/.pi/agent/settings.json` (pi provider/model defaults) |
 | `pi.models` | `{ }` | `~/.pi/agent/models.json` (extra providers/endpoints) |
 | `pi.mcpServers` | `{ }` | `mcpServers` object of `~/.pi/agent/mcp.json` (MCP servers available to the agent) |
+| `pi.skills` | `{ }` | Skill directories installed as `~/.pi/agent/skills/<name>` |
 | `pi.authFile` | `null` | Runtime secret copied to `~/.pi/agent/auth.json` (0600, never in the store) |
 | `fj.host` | `settings.forgejo.base_url` | Forgejo host agents use with `fj` |
 | `fj.tokenEnv` | `null` | Environment variable (e.g. `FORGEJO_TOKEN`) written to each account's `fj` login; `null` disables it |
@@ -180,10 +181,10 @@ overlay); add it to `extraPackages`.
 forge-bot does not configure pi's provider, model or credentials: pi reads the
 `~/.pi/agent` directory of the account it runs as. Pin them with
 `services.forge-bot.pi.settings` (e.g. `defaultProvider`, `defaultModel`),
-`pi.models` for extra endpoints, `pi.mcpServers` for MCP servers, and
-`pi.authFile` to install `auth.json` from a runtime secret (the output of
-`pi /login`, kept out of the store). A `[users.*].agent_model` is appended as
-`--model`.
+`pi.models` for extra endpoints, `pi.mcpServers` for MCP servers, `pi.skills`
+for reusable agent instructions, and `pi.authFile` to install `auth.json` from
+a runtime secret (the output of `pi /login`, kept out of the store). A
+`[users.*].agent_model` is appended as `--model`.
 
 `auth.json` is a JSON object keyed by provider ID, normally written by
 `pi /login`:
@@ -235,6 +236,54 @@ Notes:
 - forge-bot writes the user-level file. A project-level `.pi/mcp.json` in the
   agent workspace is read by pi as well (it needs project trust, which
   `approve = true` grants) and overrides entries with the same name.
+
+### Skills
+
+Skills are reusable instruction bundles pi loads on demand (Agent Skills
+format). Pass skill directories - each with a `SKILL.md`, optionally with
+scripts, references and assets - and they are installed for every host user:
+
+```nix
+services.forge-bot.pi.skills.code-review = ./skills/code-review;
+```
+
+```markdown
+<!-- skills/code-review/SKILL.md -->
+---
+name: code-review
+description: Review Forgejo repositories and pull requests. Use when asked to review code.
+---
+
+# Code review
+
+- Anchor every finding to `path:line` and quote the relevant lines in a
+  fenced block.
+- Order findings by severity and finish with a short overall assessment.
+- Post the result with `fj`; mention users only when a human decision is
+  needed.
+```
+
+Notes:
+
+- Installed as `~/.pi/agent/skills/<name>` (a symlink to the store path).
+  Project skills in `.pi/skills/` of the workspace are read by pi as well.
+- pi only advertises each skill's name and description; the full instructions
+  are loaded when the task matches, or forced with `/skill:name`.
+- `pi.settings.skills` can list additional skill files or directories.
+
+#### Skills from a forge mention
+
+forge-bot passes the text after the mention to pi as the prompt, and pi
+expands skill commands in prompts (`/skill:name`). So a mention either relies
+on automatic selection - pi sees every skill's name and description and loads
+the matching one - or forces a skill explicitly:
+
+```text
+@reviewer /skill:code-review review this repo
+```
+
+The expanded skill instructions then apply to that run, together with the
+rest of the mention text.
 
 ### Custom OpenAI-compatible endpoint
 

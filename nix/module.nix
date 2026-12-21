@@ -94,8 +94,18 @@ let
         cfg.pi.settings != { }
         || cfg.pi.models != { }
         || cfg.pi.mcpServers != { }
+        || cfg.pi.skills != { }
         || cfg.pi.authFile != null
       ) "${install} -d -o ${name} -g ${name} -m 0700 ${agentDir}"
+      ++ lib.optional (
+        cfg.pi.skills != { }
+      ) "${install} -d -o ${name} -g ${name} -m 0700 ${agentDir}/skills"
+      ++ lib.concatLists (
+        lib.mapAttrsToList (
+          skill: source:
+          lib.singleton "${pkgs.coreutils}/bin/ln -sfn ${source} ${agentDir}/skills/${skill}"
+        ) cfg.pi.skills
+      )
       ++ lib.optional (
         cfg.pi.settings != { }
       ) "${install} -o ${name} -g ${name} -m 0600 ${piSettings} ${agentDir}/settings.json"
@@ -332,6 +342,21 @@ in
               put secrets here. pi expands `''${VAR}` references from its
               environment, and agent environment variables can be set with
               `settings.pi_rpc.env`.
+            '';
+          };
+          skills = mkOption {
+            type = types.attrsOf types.path;
+            default = { };
+            example = {
+              code-review = ./skills/code-review;
+            };
+            description = ''
+              Skill directories installed as `~/.pi/agent/skills/<name>` for
+              every account in {option}`hostUsers`. Each directory contains a
+              `SKILL.md` (Agent Skills format, see
+              <https://agentskills.io/specification>) and may bundle scripts,
+              references and assets. pi advertises each skill by name and
+              description and loads it only when the task matches.
             '';
           };
           authFile = mkOption {
